@@ -1,6 +1,6 @@
 // Service worker: permite usar Alexandria sin internet.
 // Estrategia: primero la red (para recibir cambios), y si no hay conexión, la copia guardada.
-const CACHE = 'alexandria-v2';
+const CACHE = 'alexandria-v3';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/styles.css',
   'js/app.js', 'js/util.js', 'js/store.js', 'js/fsrs.js', 'js/library.js', 'js/cards.js', 'js/gemini.js',
@@ -9,7 +9,7 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -35,8 +35,9 @@ self.addEventListener('fetch', (e) => {
   }
 
   if (url.origin !== self.location.origin) return;
+  // cache: 'no-cache' pregunta siempre al servidor si hay versión nueva (GitHub guarda 10 min).
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, { cache: 'no-cache' })
       .then((res) => {
         if (res.ok) caches.open(CACHE).then((c) => c.put(e.request, res.clone()));
         return res;
