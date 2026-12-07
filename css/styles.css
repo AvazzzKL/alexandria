@@ -534,3 +534,10 @@ body.immersive #view { padding-bottom: 0; }
 @media (hover: hover) {
   .option:not(:disabled):hover, .chip:hover, .topic-tile:hover, .lesson-row:hover, .cta:not(.cta-agora):hover { border-color: var(--gold); }
 }
+
+/* Importar plan */
+.plan-input { min-height: 240px; resize: vertical; line-height: 1.45; font-family: var(--font-body); margin-top: 12px; }
+.import-tools { align-items: center; justify-content: space-between; margin: 10px 0 16px; }
+.plan-source { margin-top: 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 12px 16px; }
+.plan-source summary { cursor: pointer; font-family: var(--font-display); font-size: .85rem; letter-spacing: .04em; }
+.plan-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9rem; color: var(--muted); margin-top: 10px; max-height: 60vh; overflow: auto; }

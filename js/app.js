@@ -7,7 +7,7 @@ import {
   isLessonDone, isQuestion, topicProgress, nextLessonIndex, dueCardIds, cardById,
 } from './library.js';
 import { renderCard } from './cards.js';
-import { hasKey, connect, listModels, generateLesson, createTopic, ensureFreshContent, isGenerating } from './gemini.js';
+import { hasKey, connect, listModels, generateLesson, createTopic, createTopicFromPlan, ensureFreshContent, isGenerating } from './gemini.js';
 import { mastery } from './fsrs.js';
 
 const view = document.getElementById('view');
@@ -318,7 +318,65 @@ function viewLibrary() {
     h('section', { class: 'oracle' },
       h('div', { class: 'oracle-head' }, h('span', { class: 'oracle-glyph', 'aria-hidden': 'true' }, '✦'), h('h2', {}, 'Consulta al Oráculo')),
       h('p', { class: 'muted' }, '¿Quieres aprender algo que no está aquí? Escríbelo y se creará un tema completo para ti.'),
-      h('div', { class: 'row' }, input, btn))));
+      h('div', { class: 'row' }, input, btn)),
+    h('section', { class: 'oracle' },
+      h('div', { class: 'oracle-head' }, h('span', { class: 'oracle-glyph', 'aria-hidden': 'true' }, '✎'), h('h2', {}, 'Importar un plan')),
+      h('p', { class: 'muted' }, '¿Tienes un plan de estudio, una guía o tus apuntes? Pégalo y se convierte en un curso con lecciones y repaso.'),
+      h('button', { class: 'btn btn-ghost wide', onclick: () => go('#/importar') }, 'Importar plan de estudio'))));
+}
+
+// ───────────────────────── Importar plan ─────────────────────────
+
+const SHARED_KEY = 'alexandria-shared';
+
+function viewImport() {
+  let shared = '';
+  try { shared = sessionStorage.getItem(SHARED_KEY) || ''; sessionStorage.removeItem(SHARED_KEY); } catch { /* sin almacenamiento */ }
+  const area = h('textarea', {
+    class: 'text-input plan-input', rows: 12, placeholder: 'Pega aquí tu plan: temas, semanas, objetivos, apuntes…', 'aria-label': 'Texto del plan',
+  });
+  area.value = shared;
+  const count = h('span', { class: 'small muted' });
+  const updateCount = () => { count.textContent = `${fmt(area.value.trim().length)} caracteres`; };
+  area.addEventListener('input', updateCount);
+  updateCount();
+
+  const file = h('input', { type: 'file', accept: '.md,.txt,.markdown,text/plain,text/markdown', hidden: true });
+  file.addEventListener('change', async () => {
+    const f = file.files?.[0];
+    if (!f) return;
+    if (f.size > 400000) { toast('Ese archivo es muy grande. Usa uno de texto o Markdown.'); return; }
+    area.value = await f.text();
+    updateCount();
+  });
+
+  const btn = h('button', { class: 'btn btn-primary wide' }, 'Crear curso');
+  btn.addEventListener('click', async () => {
+    const text = area.value.trim();
+    if (text.length < 80) { toast('Pega el plan completo (al menos un párrafo).'); area.focus(); return; }
+    if (!hasKey()) { toast('Primero conecta Gemini en Perfil.'); go('#/perfil'); return; }
+    btn.disabled = area.disabled = true;
+    btn.textContent = 'Leyendo tu plan… (unos 30 s)';
+    try {
+      const topic = await createTopicFromPlan(text);
+      toast('Curso creado. La primera lección ya está lista.');
+      go(`#/tema/${topic.id}`);
+    } catch (e) {
+      toast(e.message, 4000);
+      btn.disabled = area.disabled = false;
+      btn.textContent = 'Crear curso';
+    }
+  });
+
+  view.replaceChildren(h('div', { class: 'page' },
+    h('button', { class: 'back', onclick: () => go('#/biblioteca') }, '‹ Biblioteca'),
+    h('header', { class: 'page-head' }, h('h1', {}, 'Importar plan'),
+      h('p', { class: 'muted' }, 'Gemini lo lee, arma un temario de 8 a 16 lecciones en el mismo orden y escribe cada lección cuando la abres.'), meander()),
+    area,
+    h('div', { class: 'row import-tools' }, h('button', { class: 'btn btn-ghost', onclick: () => file.click() }, 'Elegir archivo .md o .txt'), count),
+    file,
+    btn,
+    h('p', { class: 'small muted' }, 'El plan se guarda solo en este dispositivo. También puedes compartir texto a Alexandria desde otra app de Android.')));
 }
 
 function viewTopic(id) {
@@ -347,6 +405,7 @@ function viewTopic(id) {
       progressBar(p.done / p.total),
       h('p', { class: 'small muted' }, `${p.done} de ${p.total} lecciones completadas`)),
     h('ol', { class: 'lesson-list' }, ...rows),
+    topic.source && h('details', { class: 'plan-source' }, h('summary', {}, 'Ver el plan original'), h('div', { class: 'plan-text' }, topic.source)),
     hasKey() && p.done >= titles.length - 1 && h('button', {
       class: 'btn btn-ghost wide', onclick: () => go(`#/leccion/${encodeURIComponent(lessonId(topic.id, titles.length))}`),
     }, '+ Escribir una lección más'),
@@ -584,8 +643,8 @@ function applyTheme() {
   else document.documentElement.dataset.theme = t;
 }
 
-const ROUTES = { inicio: viewHome, agora: viewAgora, biblioteca: viewLibrary, tema: viewTopic, leccion: viewLesson, perfil: viewProfile };
-const TAB_FOR = { inicio: 'inicio', agora: 'agora', biblioteca: 'biblioteca', tema: 'biblioteca', leccion: 'biblioteca', perfil: 'perfil' };
+const ROUTES = { importar: viewImport, inicio: viewHome, agora: viewAgora, biblioteca: viewLibrary, tema: viewTopic, leccion: viewLesson, perfil: viewProfile };
+const TAB_FOR = { inicio: 'inicio', agora: 'agora', biblioteca: 'biblioteca', tema: 'biblioteca', leccion: 'biblioteca', importar: 'biblioteca', perfil: 'perfil' };
 
 function route() {
   token++;
@@ -604,8 +663,18 @@ function buildTabbar() {
     h('a', { href: `#/${id}`, 'data-tab': id }, icon(id), h('span', {}, label))));
 }
 
+// Texto compartido desde otra app (Android → Compartir → Alexandria).
+function takeSharedText() {
+  const q = new URLSearchParams(location.search);
+  const text = [q.get('title'), q.get('text'), q.get('url')].filter(Boolean).join('\n\n').trim();
+  if (!text) return;
+  try { sessionStorage.setItem(SHARED_KEY, text); } catch { /* sin almacenamiento */ }
+  history.replaceState(null, '', `${location.pathname}#/importar`);
+}
+
 load();
 applyTheme();
+takeSharedText();
 buildTabbar();
 window.addEventListener('hashchange', route);
 route();

@@ -124,7 +124,7 @@ export function generateLesson(topicId, index) {
 ${title ? `Lección: "${title}".` : `Elige tú el siguiente tema lógico para continuar el temario y ponle un título corto.`}
 Lecciones anteriores del temario: ${before.length ? before.join('; ') : 'ninguna (es la primera)'}.
 Nivel: principiante curioso; puedes apoyarte en lo visto en lecciones anteriores.
-
+${planContext(topic)}
 ${SCHEMA}
 
 ${LESSON_RULES}
@@ -167,6 +167,61 @@ Devuelve: {"name":"...","description":"...","glyph":"Δ","syllabus":["..."],"les
     description: String(data.description || ''),
     patron: 'El Oráculo', patronNote: String(data.description || 'Un tema que pediste tú.'),
     syllabus, custom: true,
+  };
+  S().custom.push(topic);
+  S().generated[lessonId(id, 0)] = { title: syllabus[0], cards, at: Date.now() };
+  save();
+  invalidate();
+  return topic;
+}
+
+// Plan de estudio importado: se manda como contexto en cada lección de ese tema.
+const PLAN_MAX = 40000;
+function planContext(topic) {
+  if (!topic.source) return '';
+  return `
+Este tema viene de un plan de estudio que la persona importó. Úsalo para el alcance, el orden, el nivel y los ejemplos.
+La lección enseña el CONTENIDO real (conceptos, herramientas, criterios), no la logística del plan (horarios, enlaces, fechas).
+Las cifras propias del plan (salarios, plazos, montos) solo se usan tal como aparecen en él.
+<plan>
+${topic.source.slice(0, 12000)}
+</plan>
+`;
+}
+
+// Importar un plan de estudio (texto o Markdown) y convertirlo en un curso.
+export async function createTopicFromPlan(text) {
+  const plan = String(text || '').trim().slice(0, PLAN_MAX);
+  if (plan.length < 80) throw new Error('El plan es muy corto. Pega el texto completo.');
+  const prompt = `La persona importó este plan de estudio y quiere convertirlo en un curso de la app:
+<plan>
+${plan}
+</plan>
+
+Diseña el curso:
+- "name": nombre corto (máx. 28 caracteres).
+- "description": una frase que diga qué cubre.
+- "glyph": UNA sola letra griega mayúscula que lo represente.
+- "syllabus": de 8 a 16 títulos de lección cortos, en el orden del plan. Cada lección enseña algo que el plan pide aprender o saber (conceptos, herramientas, técnicas, criterios). Divide los bloques grandes en varias lecciones. No hagas lecciones de logística (horarios, fechas, enlaces).
+- "lesson": la primera lección completa, sobre el primer título.
+Las cifras propias del plan (salarios, plazos, montos) solo se usan tal como aparecen en él.
+
+${SCHEMA}
+
+${LESSON_RULES}
+
+Devuelve: {"name":"...","description":"...","glyph":"Δ","syllabus":["..."],"lesson":{"title":"...","cards":[...]}}`;
+  const data = await generateJSON(prompt);
+  const syllabus = (Array.isArray(data.syllabus) ? data.syllabus : []).map((t) => String(t).trim()).filter(Boolean).slice(0, 16);
+  if (syllabus.length < 3) throw new Error('No se pudo armar el temario. Intenta de nuevo.');
+  const cards = cleanCards(data.lesson?.cards);
+  const id = `c${Date.now().toString(36)}`;
+  const glyph = [...String(data.glyph || '✦').trim()][0] || '✦';
+  const topic = {
+    id, name: String(data.name || 'Mi plan').slice(0, 40), glyph,
+    description: String(data.description || ''),
+    patron: 'Tu plan', patronNote: String(data.description || 'Un curso hecho a partir de tu plan de estudio.'),
+    syllabus, custom: true, source: plan,
   };
   S().custom.push(topic);
   S().generated[lessonId(id, 0)] = { title: syllabus[0], cards, at: Date.now() };
