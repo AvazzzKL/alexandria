@@ -16,6 +16,33 @@ export function h(tag, attrs = {}, ...children) {
   return el;
 }
 
+// Igual que h(), pero para elementos SVG.
+export function svg(tag, attrs = {}, ...children) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs)) if (v != null && v !== false) el.setAttribute(k, v);
+  el.append(...children.flat().filter(Boolean));
+  return el;
+}
+
+// Arrastrar con el dedo o el mouse. start puede devolver false para no empezar.
+export function drag(el, { start, move, end }) {
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button || start?.(e) === false) return;
+    try { el.setPointerCapture(e.pointerId); } catch { /* el puntero ya se soltó */ }
+    const mine = (fn) => (ev) => { if (ev.pointerId === e.pointerId) fn(ev, ev.clientX - e.clientX, ev.clientY - e.clientY); };
+    const onMove = mine((ev, dx, dy) => move?.(ev, dx, dy));
+    const onEnd = mine((ev, dx, dy) => {
+      el.removeEventListener('pointermove', onMove);
+      el.removeEventListener('pointerup', onEnd);
+      el.removeEventListener('pointercancel', onEnd);
+      end?.(ev, dx, dy, ev.type === 'pointercancel');
+    });
+    el.addEventListener('pointermove', onMove);
+    el.addEventListener('pointerup', onEnd);
+    el.addEventListener('pointercancel', onEnd);
+  });
+}
+
 export function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
@@ -38,6 +65,12 @@ export function md(text) {
   s = s.split(/\n{2,}/).map((p) => p.trim() ? `<p>${p.trim().replace(/\n/g, '<br>')}</p>` : '').join('');
   s = s.replace(/\u0001(\d+)\u0001/g, (_, i) => inline[i]);
   return s.replace(/<p>\u0000(\d+)\u0000<\/p>|\u0000(\d+)\u0000/g, (_, a, b) => blocks[a ?? b]);
+}
+
+// Markdown para textos de una sola línea (botones, fichas): sin el <p> de afuera.
+export function mdi(text) {
+  const out = md(text);
+  return (out.match(/<p>/g) || []).length === 1 && !out.includes('<pre>') ? out.replace(/^<p>|<\/p>$/g, '') : out;
 }
 
 export function shuffle(arr) {
@@ -81,3 +114,14 @@ export function buzz(pattern) {
 }
 
 export const fmt = (n) => Number(n).toLocaleString('es-MX');
+
+// Número con unidad: "$1,200", "40,000 km", "331 a.C." (unidad «año»).
+export function fmtVal(v, unit = '') {
+  if (unit === '$') return `${v < 0 ? '−' : ''}$${fmt(Math.abs(v))}`;
+  if (unit === '%') return `${fmt(v)}%`;
+  if (unit === 'año') return v < 0 ? `${-v} a.C.` : v < 1000 ? `${v || 1} d.C.` : `${v}`;
+  return `${fmt(v)}${unit ? ' ' + unit : ''}`;
+}
+
+export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+export const snap = (v, step, from = 0) => Number((from + Math.round((v - from) / step) * step).toFixed(6));

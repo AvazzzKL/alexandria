@@ -5,6 +5,7 @@
 export const TOPICS = [
   {
     id: 'matematicas',
+    pig: 'azul',
     name: 'Matemáticas',
     glyph: 'Σ',
     patron: 'Euclides',
@@ -26,6 +27,7 @@ export const TOPICS = [
   },
   {
     id: 'programacion',
+    pig: 'malaquita',
     name: 'Programación',
     glyph: 'λ',
     patron: 'Hefesto',
@@ -47,6 +49,7 @@ export const TOPICS = [
   },
   {
     id: 'historia',
+    pig: 'terracota',
     name: 'Historia',
     glyph: 'Κ',
     patron: 'Clío',
@@ -68,10 +71,11 @@ export const TOPICS = [
   },
   {
     id: 'finanzas',
+    pig: 'ocre',
     name: 'Finanzas',
-    glyph: '₯',
+    glyph: 'Δ',
     patron: 'Hermes',
-    patronNote: 'Dios del comercio y los viajeros. El símbolo ₯ es la dracma.',
+    patronNote: 'Dios del comercio y los viajeros. La Δ es de dracma.',
     syllabus: [
       'Interés compuesto',
       'Presupuesto personal',
@@ -89,6 +93,7 @@ export const TOPICS = [
   },
   {
     id: 'lectura',
+    pig: 'cinabrio',
     name: 'Lectura',
     glyph: 'Β',
     patron: 'Calíope',
@@ -110,6 +115,7 @@ export const TOPICS = [
   },
   {
     id: 'filosofia',
+    pig: 'purpura',
     name: 'Filosofía',
     glyph: 'Ψ',
     patron: 'Sócrates',
@@ -131,6 +137,7 @@ export const TOPICS = [
   },
   {
     id: 'ciencia',
+    pig: 'egeo',
     name: 'Ciencia',
     glyph: 'Φ',
     patron: 'Eratóstenes',

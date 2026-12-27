@@ -1,9 +1,10 @@
 // Service worker: permite usar Alexandria sin internet.
 // Estrategia: primero la red (para recibir cambios), y si no hay conexión, la copia guardada.
-const CACHE = 'alexandria-v3';
+const CACHE = 'alexandria-v4';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/styles.css',
   'js/app.js', 'js/util.js', 'js/store.js', 'js/fsrs.js', 'js/library.js', 'js/cards.js', 'js/gemini.js',
+  'js/exercises.js', 'js/validate.js', 'js/expr.js', 'js/art.js', 'js/sound.js',
   'js/content/topics.js', 'js/content/lessons.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];

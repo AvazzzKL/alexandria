@@ -13,12 +13,27 @@ const defaults = () => ({
   daily: { date: null, count: 0 },
   goal: 20,
   stats: { answered: 0, correct: 0 },
-  settings: { apiKey: '', model: '', theme: 'auto' },
+  settings: { apiKey: '', model: '', theme: 'auto', sound: true },
+  days: {},         // día → respuestas (para la tira de la semana)
+  done: {},         // id de lección → hojas de laurel (1 a 3) al terminarla
   generated: {},    // id de lección → { title, cards, at }
   custom: [],       // temas creados con el Oráculo
 });
 
 let state = defaults();
+
+// La versión 2 agregó ejercicios a las lecciones escritas a mano.
+// Quien ya había terminado una (8 tarjetas vistas) la conserva como terminada.
+function migrate() {
+  if (state.version >= 2) return;
+  for (const id of Object.keys(state.seen)) {
+    const [lesson, n] = id.split('#');
+    if (n === '0' && lesson.endsWith(':0') && !state.generated[lesson] && [1, 2, 3, 4, 5, 6, 7].every((i) => state.seen[`${lesson}#${i}`])) state.done[lesson] ??= 2;
+  }
+  if (state.daily.date) state.days[state.daily.date] = state.daily.count;
+  state.version = 2;
+  save();
+}
 
 export function load() {
   try {
@@ -30,6 +45,7 @@ export function load() {
   } catch (e) {
     console.warn('No se pudo leer el progreso', e);
   }
+  migrate();
   navigator.storage?.persist?.().catch(() => {});
   return state;
 }
@@ -46,12 +62,13 @@ export const S = () => state;
 
 export function replaceState(next) {
   state = { ...defaults(), ...next, settings: { ...defaults().settings, ...next.settings } };
+  migrate();
   save();
 }
 
 export function resetState() {
-  const keep = { apiKey: state.settings.apiKey, model: state.settings.model, theme: state.settings.theme };
-  state = defaults();
+  const keep = { ...state.settings };
+  state = { ...defaults(), version: 2 };
   state.settings = { ...state.settings, ...keep };
   save();
 }
@@ -83,10 +100,17 @@ export function recordAnswer(cardId, correct) {
   state.stats.answered++;
   if (correct) state.stats.correct++;
   state.daily.count++;
+  state.days[state.daily.date] = state.daily.count;
   const gained = correct ? 10 : 2;
   state.xp += gained;
   save();
   return gained;
+}
+
+// Guarda las hojas de laurel de una lección (se queda con tu mejor resultado).
+export function finishLesson(id, leaves) {
+  state.done[id] = Math.max(state.done[id] || 0, leaves);
+  save();
 }
 
 export function markSeen(cardId) {

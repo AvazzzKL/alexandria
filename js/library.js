@@ -8,6 +8,13 @@ export const invalidate = () => { cache = new Map(); };
 
 export const allTopics = () => [...TOPICS, ...S().custom];
 export const getTopic = (id) => allTopics().find((t) => t.id === id);
+// Cada tema tiene su pigmento, como los que se usaban para pintar los templos griegos.
+const PIGMENTS = ['azul', 'malaquita', 'terracota', 'ocre', 'cinabrio', 'purpura', 'egeo'];
+export function pigment(topic) {
+  if (!topic) return 'azul';
+  if (topic.pig) return topic.pig;
+  return PIGMENTS[[...topic.id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 997, 7) % PIGMENTS.length];
+}
 export const lessonId = (topicId, i) => `${topicId}:${i}`;
 
 export function parseLessonId(id) {
@@ -17,7 +24,8 @@ export function parseLessonId(id) {
 
 function rawLesson(id) {
   const { topicId, index } = parseLessonId(id);
-  return BASE_LESSONS[topicId]?.[index] || S().generated[id] || null;
+  // La lección 0 siempre es la escrita a mano; en las demás manda la que ya tengas generada.
+  return (index > 0 && S().generated[id]) || BASE_LESSONS[topicId]?.[index] || S().generated[id] || null;
 }
 
 // Títulos del temario, más las lecciones extra que se hayan generado después.
@@ -36,7 +44,8 @@ export function getLesson(id) {
   const { topicId, index } = parseLessonId(id);
   const lesson = {
     id, topicId, index, title: raw.title,
-    cards: raw.cards.map((c, i) => ({ ...c, id: `${id}#${i}`, lessonId: id, topicId })),
+    // key fija el id de la tarjeta aunque cambie de lugar, para no perder su repaso.
+    cards: raw.cards.map((c, i) => ({ ...c, id: `${id}#${c.key ?? i}`, lessonId: id, topicId })),
   };
   cache.set(id, lesson);
   return lesson;
@@ -44,14 +53,14 @@ export function getLesson(id) {
 
 export function cardById(cid) {
   const k = cid.lastIndexOf('#');
-  return getLesson(cid.slice(0, k))?.cards[Number(cid.slice(k + 1))] || null;
+  return getLesson(cid.slice(0, k))?.cards.find((c) => c.id === cid) || null;
 }
 
 export function availableLessons(topic) {
   return lessonTitles(topic).map((_, i) => getLesson(lessonId(topic.id, i))).filter(Boolean);
 }
 
-export const isLessonDone = (l) => l.cards.every((c) => S().seen[c.id]);
+export const isLessonDone = (l) => Boolean(S().done[l.id]) || l.cards.every((c) => S().seen[c.id]);
 export const isQuestion = (c) => c.type !== 'concept';
 
 export function topicProgress(topic) {

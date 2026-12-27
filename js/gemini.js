@@ -1,8 +1,8 @@
 // Conexión con Gemini (Google AI Studio). La llave se guarda solo en este dispositivo
 // y las peticiones van directo de tu teléfono a Google.
 import { S, save } from './store.js';
-import { validateCard } from './cards.js';
-import { getTopic, lessonId, lessonTitles, getLesson, invalidate, allTopics, unseenCount, availableLessons } from './library.js';
+import { validateCard } from './validate.js';
+import { getTopic, lessonId, lessonTitles, getLesson, invalidate, allTopics, unseenCount, availableLessons, isLessonDone } from './library.js';
 
 const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const FALLBACK_MODEL = 'gemini-flash-latest';
@@ -19,20 +19,38 @@ Escribes lecciones cortas e interactivas basadas en ciencia del aprendizaje:
 - Distractores plausibles en opción múltiple (errores típicos reales), todos de longitud parecida.
 Responde SOLO con JSON válido.`;
 
-const SCHEMA = `Formatos de tarjeta permitidos (usa exactamente estas claves):
-{"type":"concept","title":"Título corto","body":"Explicación de 40 a 90 palabras"}
-{"type":"mcq","q":"Pregunta","options":["A","B","C","D"],"answer":0,"explain":"Por qué"}   // answer = índice de la opción correcta
-{"type":"tf","q":"Afirmación","answer":true,"explain":"Por qué"}
-{"type":"fill","q":"Frase con ___ en el hueco","answer":"respuesta corta (1-2 palabras o un número)","accept":["variantes válidas"],"explain":"Por qué"}
-{"type":"order","q":"Instrucción de ordenar","items":["primero","segundo","tercero","cuarto"],"explain":"Por qué"}   // items EN EL ORDEN CORRECTO, de 3 a 5
-{"type":"slider","q":"Pregunta de estimación numérica","min":0,"max":100,"step":1,"answer":42,"tolerance":2,"unit":"km","explain":"Por qué"}`;
+const SCHEMA = `Formatos de tarjeta permitidos (usa exactamente estas claves; "explain" dice por qué en 1 o 2 frases):
+
+Explicación:
+{"type":"concept","title":"Título corto","body":"40 a 80 palabras"}
+
+Ejercicios para manipular (los más valiosos: úsalos siempre que el tema lo permita):
+{"type":"match","q":"Instrucción","pairs":[["elemento","pareja"],["...","..."]],"explain":"..."}   // 3 a 5 parejas, textos de máx. 30 caracteres, sin ambigüedad
+{"type":"swipe","q":"Pregunta de clasificar","left":"Categoría A","right":"Categoría B","items":[{"text":"...","side":"left","why":"motivo corto"}],"explain":"..."}   // 5 o 6 frases, de los dos lados
+{"type":"spot","mode":"text","q":"Toca la frase que…","parts":["frase 1","frase 2","frase 3"],"answer":[1],"explain":"..."}   // 3 a 6 partes; answer = índices desde 0. Con "mode":"code" cada parte es una línea de código o de un cálculo (ideal para encontrar un error)
+{"type":"gaps","q":"Instrucción","text":"Texto con ___ y ___","answers":["palabra 1","palabra 2"],"extra":["distractor"],"explain":"..."}   // tantos ___ como answers; text puede ser un bloque \`\`\` de código
+{"type":"timeline","q":"Instrucción","min":-400,"max":500,"unit":"año","events":[{"label":"Suceso corto","at":-331}],"tolerance":60,"explain":"..."}   // 2 a 4 sucesos separados entre sí; años a.C. en negativo. También sirve para otras escalas (°C, km) cambiando unit
+{"type":"trace","q":"Instrucción","lines":["línea 1","línea 2"],"steps":[{"line":2,"q":"¿Cuánto vale x?","options":["8","5"],"answer":"8"}],"explain":"..."}   // seguir un código, un cálculo o un proceso paso a paso; 2 a 5 pasos; line empieza en 1; que ninguna línea revele la respuesta
+{"type":"dialogue","q":"Situación","who":"Personaje","turns":[{"say":"Lo que dice","options":["respuesta A","respuesta B"],"answer":0,"hint":"Lo que dice si te equivocas"}],"end":"Cierre","explain":"..."}   // 2 a 4 turnos; para debatir ideas, negociar, atender o entrevistar
+{"type":"sim","q":"Mueve el control hasta que la curva pase por el círculo…","formula":"1000*(1+r/100)^x","params":[{"id":"r","label":"Tasa","min":0,"max":15,"step":0.5,"start":2,"unit":"%"}],"x":{"label":"Años","min":0,"max":20,"unit":""},"unit":"$","goal":{"x":10,"y":2000,"tolerance":70},"explain":"..."}   // solo si hay una relación numérica real; formula usa x y 1 o 2 params; operadores + - * / ^ ( ) y sqrt, exp, ln, log, sin, cos; comprueba que exista una solución
+{"type":"shade","q":"Pinta…","shape":"grid","parts":20,"cols":5,"answer":7,"explain":"..."}   // shape: grid (hasta 100), bar o pie (hasta 12). Para fracciones, porcentajes o probabilidad
+{"type":"balance","q":"¿Cuánto vale x?","left":{"x":2,"n":1},"right":{"x":0,"n":9},"explain":"..."}   // solo para ecuaciones: 2x + 1 = 9; x entera positiva, hasta 5 x y 20 unidades por lado
+{"type":"slider","q":"Estimación numérica","min":0,"max":100,"step":1,"answer":42,"tolerance":3,"unit":"km","explain":"..."}
+{"type":"order","q":"Instrucción","items":["primero","segundo","tercero"],"explain":"..."}   // EN EL ORDEN CORRECTO, 3 a 5
+
+Preguntas rápidas:
+{"type":"mcq","q":"Pregunta","options":["A","B","C","D"],"answer":0,"explain":"..."}   // answer = índice de la correcta
+{"type":"tf","q":"Afirmación","answer":true,"explain":"..."}
+{"type":"fill","q":"Frase con ___","answer":"1 o 2 palabras o un número","accept":["variantes"],"explain":"..."}`;
 
 const LESSON_RULES = `Reglas de la lección:
-- Entre 8 y 10 tarjetas.
-- Empieza con un "concept". Máximo 3 "concept" en total, cada uno seguido de 2 o 3 preguntas sobre él.
-- Usa al menos 4 tipos de pregunta distintos.
-- Las respuestas "fill" deben ser inequívocas.
-- La posición de la respuesta correcta en "mcq" debe variar.`;
+- Entre 9 y 12 tarjetas.
+- Empieza con un "concept". Máximo 3 "concept" en total, cada uno seguido de 2 a 4 ejercicios sobre él.
+- Al menos la mitad de las tarjetas son ejercicios para manipular, de 4 tipos distintos o más.
+- Como máximo 2 "mcq" y 1 "tf" en toda la lección. Nunca dos tarjetas seguidas del mismo tipo.
+- Elige cada tipo porque ayuda a entender esa idea, no por variar. Si el tema no es numérico, no uses sim, shade ni balance.
+- Textos cortos: se lee en un teléfono. Que ningún texto revele la respuesta de otra tarjeta.
+- Las respuestas "fill" deben ser inequívocas.`;
 
 export function hasKey() { return Boolean(S().settings.apiKey); }
 
@@ -105,6 +123,24 @@ function cleanCards(cards) {
   return out;
 }
 
+// Lecciones escritas por Gemini antes de que existieran los ejercicios nuevos y que aún no terminas.
+export function oldLessons(topic) {
+  return topic.syllabus.map((_, i) => lessonId(topic.id, i))
+    .filter((id) => S().generated[id] && !(S().generated[id].v >= 2) && getLesson(id) && !isLessonDone(getLesson(id)));
+}
+
+// Las borra para que se vuelvan a escribir al abrirlas. Lo ya terminado no se toca.
+export function renewLessons(topic) {
+  const ids = oldLessons(topic);
+  for (const id of ids) {
+    delete S().generated[id];
+    for (const box of [S().cards, S().seen]) for (const k of Object.keys(box)) if (k.startsWith(`${id}#`)) delete box[k];
+  }
+  save();
+  invalidate();
+  return ids.length;
+}
+
 const busy = new Map();
 export const isGenerating = (id) => busy.has(id);
 export const anyGenerating = () => busy.size > 0;
@@ -132,7 +168,7 @@ ${LESSON_RULES}
 Devuelve: {"title":"Título de la lección","cards":[...]}`;
     const data = await generateJSON(prompt);
     const cards = cleanCards(data.cards);
-    S().generated[id] = { title: title || String(data.title || 'Nueva lección').slice(0, 80), cards, at: Date.now() };
+    S().generated[id] = { title: title || String(data.title || 'Nueva lección').slice(0, 80), cards, at: Date.now(), v: 2 };
     save();
     invalidate();
     return getLesson(id);
@@ -169,7 +205,7 @@ Devuelve: {"name":"...","description":"...","glyph":"Δ","syllabus":["..."],"les
     syllabus, custom: true,
   };
   S().custom.push(topic);
-  S().generated[lessonId(id, 0)] = { title: syllabus[0], cards, at: Date.now() };
+  S().generated[lessonId(id, 0)] = { title: syllabus[0], cards, at: Date.now(), v: 2 };
   save();
   invalidate();
   return topic;
@@ -224,7 +260,7 @@ Devuelve: {"name":"...","description":"...","glyph":"Δ","syllabus":["..."],"les
     syllabus, custom: true, source: plan,
   };
   S().custom.push(topic);
-  S().generated[lessonId(id, 0)] = { title: syllabus[0], cards, at: Date.now() };
+  S().generated[lessonId(id, 0)] = { title: syllabus[0], cards, at: Date.now(), v: 2 };
   save();
   invalidate();
   return topic;

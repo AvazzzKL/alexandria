@@ -1,124 +1,136 @@
 // Alexandria: pantallas y navegación.
 import { h, md, pick, toast, fmt, todayStr } from './util.js';
-import { load, save, S, recordAnswer, markSeen, todayCount, currentStreak, replaceState, resetState } from './store.js';
+import { load, save, S, recordAnswer, markSeen, finishLesson, todayCount, currentStreak, replaceState, resetState } from './store.js';
 import { QUOTES } from './content/topics.js';
 import {
-  allTopics, getTopic, getLesson, lessonId, parseLessonId, lessonTitles, availableLessons,
-  isLessonDone, isQuestion, topicProgress, nextLessonIndex, dueCardIds, cardById,
+  allTopics, getTopic, getLesson, lessonId, parseLessonId, lessonTitles, availableLessons, pigment,
+  isLessonDone, topicProgress, nextLessonIndex, dueCardIds, cardById,
 } from './library.js';
 import { renderCard } from './cards.js';
-import { hasKey, connect, listModels, generateLesson, createTopic, createTopicFromPlan, ensureFreshContent, isGenerating } from './gemini.js';
+import { amphora, icon, flame, coin, leaves, mosaicRain } from './art.js';
+import { play } from './sound.js';
+import { hasKey, connect, listModels, generateLesson, createTopic, createTopicFromPlan, ensureFreshContent, isGenerating, oldLessons, renewLessons } from './gemini.js';
 import { mastery } from './fsrs.js';
 
 const view = document.getElementById('view');
 let token = 0;           // cambia en cada navegación; sirve para cancelar trabajos viejos
 let cleanups = [];
+let combo = 0;           // aciertos seguidos
 
 const go = (hash) => { location.hash = hash; };
+const goLesson = (topicId, i) => go(`#/leccion/${encodeURIComponent(lessonId(topicId, i))}`);
 const onLeave = (fn) => cleanups.push(fn);
 
 // ───────────────────────── Piezas comunes ─────────────────────────
 
-const ICONS = {
-  inicio: '<path d="M3 9.5 12 4l9 5.5H3Z"/><path d="M5.5 10.5v7M10 10.5v7M14 10.5v7M18.5 10.5v7M3 20h18"/>',
-  agora: '<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M12 15.5v-7M9.3 11.2 12 8.5l2.7 2.7"/>',
-  biblioteca: '<path d="M3.5 20.5h17"/><path d="M5.5 4h3v14h-3zM10 6.5h3V18h-3zM14.6 6.2l2.8-.8 3.3 12-2.8.8z"/>',
-  perfil: '<circle cx="12" cy="8" r="3.6"/><path d="M5 20.5c.9-3.9 3.8-6 7-6s6.1 2.1 7 6"/>',
-};
-const icon = (name) => h('span', { class: 'ico', 'aria-hidden': 'true', html: `<svg viewBox="0 0 24 24">${ICONS[name]}</svg>` });
-
 const meander = () => h('div', { class: 'meander', 'aria-hidden': 'true' });
+const bar = (frac) => h('span', { class: 'bar', 'aria-hidden': 'true' }, h('i', { style: `width:${Math.round(frac * 100)}%` }));
+const backBtn = (hash, label) => h('button', { class: 'back', onclick: () => go(hash) }, icon('back'), label);
 
-const LAUREL = `<svg viewBox="0 0 120 120" class="laurel" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-<path d="M60 104c-22-4-38-22-38-46 0-10 3-19 8-27"/><path d="M60 104c22-4 38-22 38-46 0-10-3-19-8-27"/></g>
-<g fill="currentColor">${[0, 1, 2, 3, 4, 5].map((i) => {
-  const a = 200 - i * 22, r = 40, x = 60 + r * Math.cos(a * Math.PI / 180), y = 60 - r * Math.sin(a * Math.PI / 180);
-  const x2 = 120 - x;
-  return `<ellipse cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="9" ry="4" transform="rotate(${(-a + 60).toFixed(0)} ${x.toFixed(1)} ${y.toFixed(1)})"/>
-<ellipse cx="${x2.toFixed(1)}" cy="${y.toFixed(1)}" rx="9" ry="4" transform="rotate(${(a - 60).toFixed(0)} ${x2.toFixed(1)} ${y.toFixed(1)})"/>`;
-}).join('')}</g></svg>`;
+// Califica una tarjeta: guarda el repaso, suma dracmas y lleva la cuenta de aciertos seguidos.
+function grade(card, correct) {
+  combo = correct ? combo + 1 : 0;
+  return { xp: recordAnswer(card.id, correct), combo };
+}
 
 function loadingNode(text) {
-  return h('div', { class: 'loading' },
-    h('div', { class: 'quill', 'aria-hidden': 'true' }, '✒'),
-    h('p', {}, text || 'El escriba está copiando nuevos rollos…'),
-    h('p', { class: 'muted small' }, 'Gemini está escribiendo la lección. Tarda unos segundos.'));
+  const [quote, author] = pick(QUOTES);
+  return h('div', { class: 'loading', role: 'status' },
+    amphora('think', 1),
+    h('p', {}, h('b', {}, text || 'Preparando ejercicios nuevos…')),
+    h('p', { class: 'muted small' }, 'Gemini está trabajando. Suele tardar menos de un minuto.'),
+    h('figure', {}, h('blockquote', {}, `«${quote}»`), h('figcaption', {}, author)));
 }
 
 function noKeyNode() {
   return h('div', { class: 'panel center' },
+    amphora('think', 0.4),
     h('h2', {}, 'Esta lección aún no está escrita'),
     h('p', { class: 'muted' }, 'Alexandria usa Gemini para escribir lecciones nuevas. Conéctalo una vez y tendrás contenido sin fin.'),
-    h('button', { class: 'btn btn-primary', onclick: () => go('#/perfil') }, 'Conectar Gemini'));
+    h('button', { class: 'btn', onclick: () => go('#/perfil') }, 'Conectar Gemini'));
 }
 
 function errorNode(msg, retry) {
   return h('div', { class: 'panel center' },
-    h('h2', {}, 'El rollo se manchó de tinta'),
+    amphora('oops', 0.4),
+    h('h2', {}, 'No se pudo escribir la lección'),
     h('p', { class: 'muted' }, msg),
-    retry && h('button', { class: 'btn btn-primary', onclick: retry }, 'Intentar de nuevo'));
+    retry && h('button', { class: 'btn', onclick: retry }, 'Intentar de nuevo'));
 }
 
-function progressBar(frac) {
-  return h('div', { class: 'progress' }, h('div', { class: 'progress-fill', style: `width:${Math.round(frac * 100)}%` }));
-}
-
-// Elige qué lección sugerir: la siguiente del tema menos avanzado que tenga contenido.
-function suggestLesson() {
-  const opts = allTopics().map((t) => {
-    const i = nextLessonIndex(t);
-    const titles = lessonTitles(t);
-    return { topic: t, index: i, title: titles[i], ready: Boolean(getLesson(lessonId(t.id, i))), done: topicProgress(t).done };
-  }).filter((o) => o.title && (o.ready || hasKey()));
-  opts.sort((a, b) => (b.ready - a.ready) || (a.done - b.done));
-  const best = opts.filter((o) => o.ready === opts[0]?.ready && o.done === opts[0]?.done);
-  if (!best.length) return null;
+// Qué seguir estudiando: primero lo empezado, luego los temas propios, luego lo menos avanzado.
+function suggestLessons(max = 3) {
   const day = Number(todayStr().replace(/-/g, ''));
-  return best[day % best.length];
+  const topics = allTopics();
+  return topics.map((t, n) => {
+    const index = nextLessonIndex(t);
+    const lesson = getLesson(lessonId(t.id, index));
+    const seen = lesson ? lesson.cards.filter((c) => S().seen[c.id]).length : 0;
+    return { topic: t, index, title: lessonTitles(t)[index], lesson, seen, done: topicProgress(t).done, turn: (n + day) % topics.length };
+  }).filter((o) => o.title && (o.lesson || hasKey()))
+    .sort((a, b) => (b.seen > 0) - (a.seen > 0) || Boolean(b.topic.custom) - Boolean(a.topic.custom) || Boolean(b.lesson) - Boolean(a.lesson) || a.done - b.done || a.turn - b.turn)
+    .slice(0, max);
 }
 
 // ───────────────────────── Inicio ─────────────────────────
+
+function greeting(today, goal, due) {
+  const left = goal - today;
+  if (left <= 0) return ['¡Ánfora llena!', 'Meta cumplida. Todo lo que hagas ahora es extra.'];
+  if (!today && due) return ['¡Hola!', due === 1 ? 'Hay 1 tarjeta que estás por olvidar.' : `Hay ${due} tarjetas que estás por olvidar.`];
+  if (!today) return ['¡Hola!', `Responde ${goal} ejercicios y llena el ánfora de hoy.`];
+  return [`${today} de ${goal}`, left === 1 ? 'Te falta 1 ejercicio para llenarla.' : `Te faltan ${left} ejercicios para llenarla.`];
+}
+
+function weekStrip() {
+  const s = S();
+  const now = new Date();
+  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+  let met = 0;
+  const days = ['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((d, i) => {
+    const day = todayStr(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i));
+    const n = s.days[day] || 0, full = n >= s.goal;
+    if (full) met++;
+    return h('div', { class: `${full ? 'full' : ''} ${day === todayStr() ? 'today' : ''}`, title: `${n} ejercicios` },
+      h('i', { style: `--f:${Math.min(100, (n / s.goal) * 100)}%` }, full && icon('check')), d);
+  });
+  return h('section', { class: 'panel week' },
+    h('h2', {}, 'Tu semana', h('span', {}, met === 1 ? '1 ánfora llena' : `${met} ánforas llenas`)),
+    h('div', { class: 'week-days' }, ...days));
+}
 
 function viewHome() {
   const s = S();
   const due = dueCardIds().length;
   const today = todayCount();
-  const frac = Math.min(1, today / s.goal);
-  const C = 2 * Math.PI * 46;
-  const day = Number(todayStr().replace(/-/g, ''));
-  const [quote, author] = QUOTES[day % QUOTES.length];
-  const next = suggestLesson();
+  const streak = currentStreak();
+  const [title, text] = greeting(today, s.goal, due);
+  const next = suggestLessons();
 
-  view.replaceChildren(h('div', { class: 'page home' },
-    h('header', { class: 'home-head' },
-      h('p', { class: 'greek' }, 'Χαῖρε'),
-      h('h1', { class: 'brand' }, 'Alexandria'),
-      meander()),
-
-    h('section', { class: 'today' },
-      h('div', { class: 'ring', role: 'img', 'aria-label': `Meta de hoy: ${today} de ${s.goal}` ,
-        html: `<svg viewBox="0 0 110 110"><circle cx="55" cy="55" r="46" class="ring-bg"/><circle cx="55" cy="55" r="46" class="ring-fg" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - frac)}"/></svg>` },
-        h('div', { class: 'ring-label' },
-          frac >= 1 ? h('span', { class: 'ring-laurel', html: LAUREL }) : h('strong', {}, today),
-          h('span', {}, frac >= 1 ? '¡Meta cumplida!' : `de ${s.goal} hoy`))),
-      h('div', { class: 'today-stats' },
-        h('div', { class: 'stat' }, h('strong', {}, currentStreak()), h('span', {}, currentStreak() === 1 ? 'día de racha' : 'días de racha')),
-        h('div', { class: 'stat' }, h('strong', {}, `${fmt(s.xp)} ₯`), h('span', {}, 'dracmas')),
-        h('div', { class: 'stat' }, h('strong', {}, due), h('span', {}, due === 1 ? 'repaso pendiente' : 'repasos pendientes')))),
-
-    h('button', { class: 'cta cta-agora', onclick: () => go('#/agora') },
-      h('span', { class: 'cta-kicker' }, 'Ratos cortos'),
-      h('span', { class: 'cta-title' }, 'Entrar al Ágora'),
-      h('span', { class: 'cta-sub' }, due ? `Tarjetas rápidas · ${due} por repasar` : 'Tarjetas rápidas de todos los temas')),
-
-    next && h('button', { class: 'cta cta-lesson', onclick: () => go(`#/leccion/${encodeURIComponent(lessonId(next.topic.id, next.index))}`) },
-      h('span', { class: 'cta-kicker' }, `10–15 min · ${next.topic.name}`),
-      h('span', { class: 'cta-title' }, next.title),
-      h('span', { class: 'cta-sub' }, next.ready ? 'Continuar en la Biblioteca' : 'Gemini la escribirá para ti')),
-
-    h('figure', { class: 'quote' },
-      h('blockquote', {}, `«${quote}»`),
-      h('figcaption', {}, author))));
+  view.replaceChildren(
+    h('header', { class: 'hero' },
+      h('div', { class: 'hero-top' },
+        h('h1', { class: 'brand' }, 'Alexandria'),
+        h('div', { class: 'pills' },
+          h('span', { role: 'img', 'aria-label': `Racha: ${streak} ${streak === 1 ? 'día' : 'días'}` }, flame(), streak),
+          h('span', { role: 'img', 'aria-label': `${fmt(s.xp)} dracmas` }, coin(), fmt(s.xp)))),
+      h('div', { class: 'hero-main' },
+        amphora(today >= s.goal ? 'cheer' : 'calm', today / s.goal),
+        h('div', { class: 'speech' }, h('b', {}, title), text)),
+      h('div', { class: 'steps-stone', 'aria-hidden': 'true' })),
+    h('div', { class: 'home-body' },
+      h('button', { class: 'btn btn-gold btn-big', onclick: () => go('#/agora') },
+        h('span', {}, 'Entrar al Ágora', h('small', {}, due ? `${due} por repasar y tarjetas nuevas` : 'Ejercicios cortos de todos los temas')), icon('play')),
+      weekStrip(),
+      next.length > 0 && h('h2', { class: 'home-h2' }, 'Sigue aprendiendo'),
+      !next.length && h('section', { class: 'panel', style: 'margin:0' },
+        h('h2', {}, 'Terminaste las lecciones incluidas'),
+        h('p', { class: 'muted' }, 'Conecta Gemini, que es gratis, y se escriben lecciones nuevas de cualquier tema.'),
+        h('button', { class: 'btn', onclick: () => go('#/perfil') }, 'Conectar Gemini')),
+      ...next.map((n) => h('button', { class: 'tile next-lesson', 'data-pig': pigment(n.topic), onclick: () => goLesson(n.topic.id, n.index) },
+        h('span', { class: 'medal', 'aria-hidden': 'true' }, n.topic.glyph),
+        h('span', {}, h('b', {}, n.title), h('small', {}, n.seen ? `${n.topic.name}, vas ${n.seen} de ${n.lesson.cards.length}` : `${n.topic.name}, lección ${n.index + 1}`)),
+        icon('play')))));
 }
 
 // ───────────────────────── Ágora (feed) ─────────────────────────
@@ -158,13 +170,14 @@ function viewAgora() {
   function cardSlide(card, kind) {
     let sl;
     const el = renderCard(card, {
+      showTopic: true,
       label: kind,
       onResult: (correct) => {
-        const gained = recordAnswer(card.id, correct);
+        const result = grade(card, correct);
         sess.answered++;
         if (!correct && kind !== 'Otra vez') insertAfter(sl, 3, cardSlide(card, 'Otra vez'));
         if (sess.answered % 25 === 0) insertAfter(sl, 0, pauseSlide());
-        return gained;
+        return result;
       },
       onSeen: () => markSeen(card.id),
       onNext: () => goNext(sl),
@@ -176,12 +189,12 @@ function viewAgora() {
   function pauseSlide() {
     let sl;
     sl = slide(h('div', { class: 'panel center pause' },
-      h('div', { class: 'big-glyph', 'aria-hidden': 'true' }, 'Ω'),
-      h('h2', {}, `Llevas ${sess.answered} tarjetas`),
+      amphora('cheer', todayCount() / S().goal),
+      h('h2', {}, `Llevas ${sess.answered} ejercicios`),
       h('p', { class: 'muted' }, 'Buen momento para una pausa: tu cerebro consolida lo aprendido mientras descansas.'),
       h('div', { class: 'row' },
         h('button', { class: 'btn btn-ghost', onclick: () => go('#/inicio') }, 'Terminar por hoy'),
-        h('button', { class: 'btn btn-primary', onclick: () => goNext(sl) }, 'Seguir'))));
+        h('button', { class: 'btn', onclick: () => goNext(sl) }, 'Seguir'))));
     return sl;
   }
 
@@ -241,12 +254,12 @@ function viewAgora() {
 
   function endSlide() {
     return slide(h('div', { class: 'panel center' },
-      h('div', { class: 'big-glyph', 'aria-hidden': 'true' }, 'Α'),
+      amphora('cheer', 1),
       h('h2', {}, 'Recorriste todo el Ágora'),
       hasKey()
         ? h('p', { class: 'muted' }, 'Por ahora no hay más tarjetas. Vuelve en un rato o abre una lección en la Biblioteca.')
         : h('p', { class: 'muted' }, 'Ya viste todo el contenido escrito a mano. Conecta Gemini y el Ágora no se acaba nunca.'),
-      h('button', { class: 'btn btn-primary', onclick: () => go(hasKey() ? '#/biblioteca' : '#/perfil') },
+      h('button', { class: 'btn', onclick: () => go(hasKey() ? '#/biblioteca' : '#/perfil') },
         hasKey() ? 'Ir a la Biblioteca' : 'Conectar Gemini')));
   }
 
@@ -282,47 +295,46 @@ function viewAgora() {
 
 function viewLibrary() {
   const input = h('input', {
-    class: 'text-input', type: 'text', placeholder: 'Ej. estoicismo, SQL, la Revolución mexicana…',
+    class: 'text-input', type: 'text', placeholder: 'Ej. SQL, estoicismo…',
     enterkeyhint: 'go', autocomplete: 'off', 'aria-label': 'Tema para el Oráculo',
   });
-  const btn = h('button', { class: 'btn btn-primary' }, 'Consultar');
+  const btn = h('button', { class: 'btn' }, 'Crear tema');
   const ask = async () => {
     const q = input.value.trim();
     if (!q) { input.focus(); return; }
     if (!hasKey()) { toast('Primero conecta Gemini en Perfil.'); go('#/perfil'); return; }
     btn.disabled = input.disabled = true;
-    btn.textContent = 'El Oráculo medita…';
+    btn.textContent = 'Creando…';
     try {
       const topic = await createTopic(q);
       go(`#/tema/${topic.id}`);
     } catch (e) {
       toast(e.message, 4000);
       btn.disabled = input.disabled = false;
-      btn.textContent = 'Consultar';
+      btn.textContent = 'Crear tema';
     }
   };
   btn.addEventListener('click', ask);
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') ask(); });
 
   view.replaceChildren(h('div', { class: 'page' },
-    h('header', { class: 'page-head' }, h('h1', {}, 'Biblioteca'), h('p', { class: 'muted' }, 'Lecciones de 10–15 minutos, paso a paso.'), meander()),
+    h('h1', {}, 'Biblioteca'),
+    h('p', { class: 'muted' }, 'Lecciones de 10 a 15 minutos, paso a paso.'),
     h('div', { class: 'topic-grid' }, ...allTopics().map((t) => {
       const p = topicProgress(t);
-      return h('button', { class: 'topic-tile', onclick: () => go(`#/tema/${t.id}`) },
-        h('span', { class: 'tile-glyph', 'aria-hidden': 'true' }, t.glyph),
-        h('span', { class: 'tile-name' }, t.name),
-        h('span', { class: 'tile-patron' }, t.patron),
-        progressBar(p.done / p.total),
-        h('span', { class: 'tile-count' }, `${p.done} de ${p.total} lecciones`));
+      return h('button', { class: 'topic-tile', 'data-pig': pigment(t), onclick: () => go(`#/tema/${t.id}`) },
+        h('span', { class: 'glyph', 'aria-hidden': 'true' }, t.glyph),
+        h('span', { class: 'name' }, t.name),
+        h('span', { class: 'count' }, `${p.done} de ${p.total}`, bar(p.done / p.total)));
     })),
     h('section', { class: 'oracle' },
-      h('div', { class: 'oracle-head' }, h('span', { class: 'oracle-glyph', 'aria-hidden': 'true' }, '✦'), h('h2', {}, 'Consulta al Oráculo')),
-      h('p', { class: 'muted' }, '¿Quieres aprender algo que no está aquí? Escríbelo y se creará un tema completo para ti.'),
+      h('h2', {}, 'Consulta al Oráculo'),
+      h('p', { class: 'muted' }, '¿Quieres aprender algo que no está aquí? Escríbelo y se crea un tema completo.'),
       h('div', { class: 'row' }, input, btn)),
     h('section', { class: 'oracle' },
-      h('div', { class: 'oracle-head' }, h('span', { class: 'oracle-glyph', 'aria-hidden': 'true' }, '✎'), h('h2', {}, 'Importar un plan')),
-      h('p', { class: 'muted' }, '¿Tienes un plan de estudio, una guía o tus apuntes? Pégalo y se convierte en un curso con lecciones y repaso.'),
-      h('button', { class: 'btn btn-ghost wide', onclick: () => go('#/importar') }, 'Importar plan de estudio'))));
+      h('h2', {}, 'Importa un plan'),
+      h('p', { class: 'muted' }, '¿Tienes un plan de estudio, una guía o apuntes? Pégalo y se convierte en un curso.'),
+      h('button', { class: 'btn btn-ghost', onclick: () => go('#/importar') }, 'Importar plan de estudio'))));
 }
 
 // ───────────────────────── Importar plan ─────────────────────────
@@ -350,7 +362,7 @@ function viewImport() {
     updateCount();
   });
 
-  const btn = h('button', { class: 'btn btn-primary wide' }, 'Crear curso');
+  const btn = h('button', { class: 'btn wide' }, 'Crear curso');
   btn.addEventListener('click', async () => {
     const text = area.value.trim();
     if (text.length < 80) { toast('Pega el plan completo (al menos un párrafo).'); area.focus(); return; }
@@ -369,9 +381,9 @@ function viewImport() {
   });
 
   view.replaceChildren(h('div', { class: 'page' },
-    h('button', { class: 'back', onclick: () => go('#/biblioteca') }, '‹ Biblioteca'),
-    h('header', { class: 'page-head' }, h('h1', {}, 'Importar plan'),
-      h('p', { class: 'muted' }, 'Gemini lo lee, arma un temario de 8 a 16 lecciones en el mismo orden y escribe cada lección cuando la abres.'), meander()),
+    backBtn('#/biblioteca', 'Biblioteca'),
+    h('h1', {}, 'Importar plan'),
+    h('p', { class: 'muted' }, 'Gemini lo lee, arma un temario de 8 a 16 lecciones en el mismo orden y escribe cada lección cuando la abres.'),
     area,
     h('div', { class: 'row import-tools' }, h('button', { class: 'btn btn-ghost', onclick: () => file.click() }, 'Elegir archivo .md o .txt'), count),
     file,
@@ -385,40 +397,59 @@ function viewTopic(id) {
   const titles = lessonTitles(topic);
   const p = topicProgress(topic);
 
+  const current = nextLessonIndex(topic);
+  const old = hasKey() ? oldLessons(topic).length : 0;
+
   const rows = titles.map((title, i) => {
-    const l = getLesson(lessonId(topic.id, i));
-    const done = l && isLessonDone(l);
-    const status = done ? 'done' : l ? 'ready' : isGenerating(lessonId(topic.id, i)) ? 'busy' : 'new';
-    const note = { done: 'Completada', ready: `${l?.cards.length} tarjetas`, busy: 'Escribiéndose…', new: hasKey() ? 'Se escribirá al abrirla' : 'Requiere Gemini' }[status];
-    return h('li', {},
-      h('button', { class: `lesson-row is-${status}`, onclick: () => go(`#/leccion/${encodeURIComponent(lessonId(topic.id, i))}`) },
-        h('span', { class: 'lesson-num' }, done ? '✓' : i + 1),
-        h('span', { class: 'lesson-text' }, h('span', { class: 'lesson-title' }, title), h('span', { class: 'lesson-note' }, note))));
+    const id = lessonId(topic.id, i);
+    const l = getLesson(id);
+    const done = Boolean(l && isLessonDone(l));
+    const now = i === current;
+    const seen = l && !done ? l.cards.filter((c) => S().seen[c.id]).length : 0;
+    const note = done ? leaves(S().done[id] || 1)
+      : isGenerating(id) ? 'Escribiéndose…'
+        : seen ? `Vas ${seen} de ${l.cards.length}`
+          : l ? `${l.cards.length} tarjetas`
+            : hasKey() ? 'Gemini la escribe al abrirla' : 'Necesita Gemini';
+    const open = () => goLesson(topic.id, i);
+    const prev = i && getLesson(lessonId(topic.id, i - 1));
+    return h('li', { class: `${done ? 'done' : ''} ${now ? 'now' : ''} ${prev && isLessonDone(prev) ? 'reached' : ''}` },
+      h('button', { class: 'node', 'aria-label': `Lección ${i + 1}: ${title}${done ? ', completada' : ''}`, onclick: open }, done ? icon('check') : i + 1),
+      h('button', { class: 'path-text', tabindex: -1, onclick: open }, h('b', {}, title), h('small', {}, note)));
   });
 
-  view.replaceChildren(h('div', { class: 'page' },
-    h('button', { class: 'back', onclick: () => go('#/biblioteca') }, '‹ Biblioteca'),
-    h('header', { class: 'topic-head' },
-      h('div', { class: 'topic-glyph', 'aria-hidden': 'true' }, topic.glyph),
+  const el = h('div', { 'data-pig': pigment(topic) },
+    h('header', { class: 'topic-hero' },
+      h('span', { class: 'glyph', 'aria-hidden': 'true' }, topic.glyph),
+      backBtn('#/biblioteca', 'Biblioteca'),
       h('h1', {}, topic.name),
-      h('p', { class: 'muted' }, h('strong', {}, topic.patron), ` · ${topic.patronNote}`),
-      progressBar(p.done / p.total),
-      h('p', { class: 'small muted' }, `${p.done} de ${p.total} lecciones completadas`)),
-    h('ol', { class: 'lesson-list' }, ...rows),
-    topic.source && h('details', { class: 'plan-source' }, h('summary', {}, 'Ver el plan original'), h('div', { class: 'plan-text' }, topic.source)),
-    hasKey() && p.done >= titles.length - 1 && h('button', {
-      class: 'btn btn-ghost wide', onclick: () => go(`#/leccion/${encodeURIComponent(lessonId(topic.id, titles.length))}`),
-    }, '+ Escribir una lección más'),
-    topic.custom && h('button', {
-      class: 'btn btn-danger wide', onclick: () => {
-        if (!confirm(`¿Eliminar el tema «${topic.name}» y su progreso?`)) return;
-        S().custom = S().custom.filter((t) => t.id !== topic.id);
-        for (const k of Object.keys(S().generated)) if (k.startsWith(`${topic.id}:`)) delete S().generated[k];
-        for (const k of Object.keys(S().cards)) if (k.startsWith(`${topic.id}:`)) delete S().cards[k];
-        save();
-        go('#/biblioteca');
-      },
-    }, 'Eliminar este tema')));
+      h('p', {}, h('b', {}, topic.patron), `. ${topic.patronNote}`),
+      bar(p.done / p.total),
+      h('p', { class: 'small' }, `${p.done} de ${p.total} lecciones`),
+      meander()),
+    h('ol', { class: 'path' }, ...rows),
+    h('div', { class: 'topic-foot' },
+      old > 0 && h('button', {
+        class: 'btn btn-ghost wide', onclick: () => {
+          if (!confirm(`Se volverán a escribir ${old === 1 ? '1 lección' : `${old} lecciones`} con los ejercicios nuevos cuando las abras. Las que ya terminaste no cambian. ¿Continuar?`)) return;
+          renewLessons(topic);
+          toast('Listo. Se escriben de nuevo al abrirlas.');
+          viewTopic(id);
+        },
+      }, `Renovar ${old === 1 ? '1 lección' : `${old} lecciones`} con ejercicios nuevos`),
+      topic.source && h('details', { class: 'plan-source' }, h('summary', {}, 'Ver el plan original'), h('div', { class: 'plan-text' }, topic.source)),
+      hasKey() && p.done >= titles.length - 1 && h('button', { class: 'btn btn-ghost wide', onclick: () => goLesson(topic.id, titles.length) }, 'Escribir una lección más'),
+      topic.custom && h('button', {
+        class: 'btn btn-danger wide', onclick: () => {
+          if (!confirm(`¿Eliminar el tema «${topic.name}» y su progreso?`)) return;
+          S().custom = S().custom.filter((t) => t.id !== topic.id);
+          for (const box of [S().generated, S().cards, S().seen, S().done]) for (const k of Object.keys(box)) if (k.startsWith(`${topic.id}:`)) delete box[k];
+          save();
+          go('#/biblioteca');
+        },
+      }, 'Eliminar este tema')));
+  view.replaceChildren(el);
+  statusBar(getComputedStyle(el).getPropertyValue('--c').trim());
 }
 
 // ───────────────────────── Lección ─────────────────────────
@@ -431,18 +462,19 @@ async function viewLesson(id) {
   document.body.classList.add('immersive');
   onLeave(() => document.body.classList.remove('immersive'));
 
+  combo = 0;
   const fillBar = h('div', { class: 'progress-fill', style: 'width:0%' });
+  const run = h('span', { class: 'run' });
   const stage = h('div', { class: 'lesson-stage' });
-  view.replaceChildren(h('div', { class: 'lesson' },
-    h('div', { class: 'lesson-top' },
-      h('button', { class: 'icon-btn', 'aria-label': 'Salir de la lección', onclick: () => go(`#/tema/${topicId}`) }, '✕'),
-      h('div', { class: 'progress' }, fillBar)),
-    stage));
+  const top = h('div', { class: 'lesson-top' },
+    h('button', { class: 'icon-btn', 'aria-label': 'Salir de la lección', onclick: () => go(`#/tema/${topicId}`) }, icon('x')),
+    h('div', { class: 'progress' }, fillBar), run);
+  view.replaceChildren(h('div', { class: 'lesson', 'data-pig': pigment(topic) }, top, stage));
 
   let lesson = getLesson(id);
   if (!lesson) {
     if (!hasKey()) { stage.append(noKeyNode()); return; }
-    stage.append(loadingNode(`Copiando el rollo «${lessonTitles(topic)[index] || 'nueva lección'}»…`));
+    stage.append(loadingNode(`Escribiendo «${lessonTitles(topic)[index] || 'nueva lección'}»…`));
     try {
       lesson = await generateLesson(topicId, index);
     } catch (e) {
@@ -462,40 +494,48 @@ async function viewLesson(id) {
     const card = queue[pos];
     const retry = pos >= lesson.cards.length;
     const el = renderCard(card, {
-      label: retry ? 'Otra vez' : lesson.title,
+      label: retry ? 'Otra vez' : null,
       onResult: (correct) => {
         if (!firstTry.has(card.id)) firstTry.set(card.id, correct);
-        const g = recordAnswer(card.id, correct);
-        earned += g;
+        const result = grade(card, correct);
+        earned += result.xp;
         if (!correct && !retry) queue.push(card);
-        return g;
+        fillBar.style.width = `${Math.round(((pos + 1) / queue.length) * 100)}%`;
+        run.replaceChildren(flame(), String(combo));
+        run.classList.toggle('on', combo >= 2);
+        return result;
       },
       onSeen: () => markSeen(card.id),
       onNext: () => { pos++; show(); },
     });
     el.classList.add('enter');
     stage.replaceChildren(el);
-    stage.scrollTop = 0;
   };
 
   const summary = () => {
     const asked = [...firstTry.values()];
     const right = asked.filter(Boolean).length;
+    const acc = asked.length ? right / asked.length : 1;
+    const got = acc >= 0.9 ? 3 : acc >= 0.6 ? 2 : 1;
+    finishLesson(id, got);
+    play('done');
     const titles = lessonTitles(topic);
-    const nextId = lessonId(topicId, index + 1);
     const hasNext = index + 1 < titles.length || hasKey();
-    stage.replaceChildren(h('div', { class: 'panel center summary enter' },
-      h('div', { class: 'summary-laurel', html: LAUREL }),
-      h('p', { class: 'kicker' }, 'Lección completada'),
-      h('h2', {}, lesson.title),
-      h('div', { class: 'summary-stats' },
-        h('div', { class: 'stat' }, h('strong', {}, `${right}/${asked.length}`), h('span', {}, 'a la primera')),
-        h('div', { class: 'stat' }, h('strong', {}, `+${earned} ₯`), h('span', {}, 'dracmas'))),
-      h('p', { class: 'muted small' }, 'Estas tarjetas volverán al Ágora justo antes de que las olvides.'),
+    const goalMet = todayCount() >= S().goal;
+    top.remove();
+    stage.replaceChildren(h('div', { class: 'summary' },
+      mosaicRain(),
+      h('div', { style: 'margin:auto 0' },
+        h('div', {}, amphora('cheer', todayCount() / S().goal)),
+        h('h1', {}, got === 3 ? '¡Lección dominada!' : '¡Lección completa!'),
+        h('p', { class: 'muted' }, goalMet ? 'Llenaste el ánfora de hoy.' : `Llevas ${todayCount()} de ${S().goal} ejercicios de tu meta de hoy.`),
+        leaves(got),
+        h('div', { class: 'sum-stats', style: 'justify-content:center' },
+          h('div', {}, h('b', {}, `${right}/${asked.length}`), 'a la primera'),
+          h('div', {}, h('b', {}, coin(), `+${earned}`), 'dracmas'))),
       h('div', { class: 'col' },
-        hasNext && h('button', { class: 'btn btn-primary', onclick: () => go(`#/leccion/${encodeURIComponent(nextId)}`) },
-          `Siguiente: ${titles[index + 1] || 'nueva lección'}`),
-        h('button', { class: 'btn btn-ghost', onclick: () => go(`#/tema/${topicId}`) }, `Volver a ${topic.name}`))));
+        hasNext && h('button', { class: 'btn btn-main', onclick: () => goLesson(topicId, index + 1) }, `Sigue: ${titles[index + 1] || 'nueva lección'}`),
+        h('button', { class: 'btn btn-ghost', onclick: () => go(`#/tema/${topicId}`) }, 'Volver al camino'))));
   };
 
   show();
@@ -513,9 +553,9 @@ function viewProfile() {
     const wrap = h('div', { class: 'segmented', role: 'radiogroup' });
     for (const [val, label] of options) {
       wrap.append(h('button', {
-        class: val === current ? 'on' : '', role: 'radio', 'aria-checked': String(val === current),
+        class: `tile ${val === current ? 'on' : ''}`, role: 'radio', 'aria-checked': String(val === current),
         onclick: () => { onPick(val); viewProfile(); },
-      }, label));
+      }, ...[label].flat()));
     }
     return wrap;
   };
@@ -525,7 +565,7 @@ function viewProfile() {
     class: 'text-input', type: 'password', placeholder: 'Pega aquí tu API key', autocomplete: 'off',
     autocapitalize: 'off', spellcheck: 'false', 'aria-label': 'API key de Gemini',
   });
-  const connectBtn = h('button', { class: 'btn btn-primary' }, 'Conectar');
+  const connectBtn = h('button', { class: 'btn' }, 'Conectar');
   connectBtn.addEventListener('click', async () => {
     const key = keyInput.value.trim();
     if (!key) { keyInput.focus(); return; }
@@ -596,28 +636,32 @@ function viewProfile() {
   };
 
   view.replaceChildren(h('div', { class: 'page' },
-    h('header', { class: 'page-head' }, h('h1', {}, 'Perfil'), meander()),
+    h('h1', {}, 'Perfil'),
     h('section', { class: 'stat-grid' },
-      ...[[`${fmt(s.xp)} ₯`, 'dracmas'], [currentStreak(), 'días de racha'], [fmt(s.stats.answered), 'respuestas'],
-        [`${acc}%`, 'precisión'], [states.length, 'tarjetas en tu memoria'], [mastered, 'dominadas']]
-        .map(([v, l]) => h('div', { class: 'stat' }, h('strong', {}, v), h('span', {}, l)))),
+      ...[[[flame(), currentStreak()], currentStreak() === 1 ? 'día de racha' : 'días de racha'], [[coin(), fmt(s.xp)], 'dracmas'],
+        [[fmt(s.stats.answered)], 'respuestas'], [[`${acc}%`], 'precisión'],
+        [[states.length], 'tarjetas en tu memoria'], [[mastered], 'dominadas']]
+        .map(([v, l]) => h('div', { class: 'stat' }, h('strong', {}, ...v), h('span', {}, l)))),
 
     h('section', { class: 'panel' },
       h('h2', {}, 'Meta diaria'),
-      h('p', { class: 'small muted' }, 'Tarjetas respondidas al día.'),
-      segmented([[10, '10 · ligera'], [20, '20 · normal'], [40, '40 · intensa']], s.goal, (v) => { s.goal = v; save(); })),
+      h('p', { class: 'small muted' }, 'Ejercicios para llenar el ánfora cada día.'),
+      segmented([[10, ['10', h('small', {}, 'Ligera')]], [20, ['20', h('small', {}, 'Normal')]], [40, ['40', h('small', {}, 'Intensa')]]], s.goal, (v) => { s.goal = v; save(); })),
 
     h('section', { class: 'panel' },
       h('h2', {}, 'Apariencia'),
-      segmented([['auto', 'Automática'], ['light', 'Mármol'], ['dark', 'Noche']], s.settings.theme, (v) => { s.settings.theme = v; save(); applyTheme(); })),
+      segmented([['auto', 'Automática'], ['light', 'Día'], ['dark', 'Noche']], s.settings.theme, (v) => { s.settings.theme = v; save(); applyTheme(); }),
+      h('h2', { style: 'margin-top:20px' }, 'Sonidos de lira'),
+      segmented([[true, 'Con sonido'], [false, 'En silencio']], s.settings.sound !== false, (v) => { s.settings.sound = v; save(); if (v) play('right'); })),
 
     h('section', { class: 'panel' }, h('h2', {}, 'Gemini'), gemini),
 
     h('section', { class: 'panel' },
       h('h2', {}, 'Cómo aprende Alexandria'),
-      h('div', { class: 'science', html: md(
+      h('div', { html: md(
         '**Repetición espaciada (FSRS).** Cada tarjeta que respondes vuelve justo antes de que la olvides. Si aciertas, el intervalo crece; si fallas, vuelve pronto.\n\n' +
-        '**Práctica de recuperación.** Casi todo son preguntas: esforzarte por recordar fija la memoria mucho más que releer.\n\n' +
+        '**Práctica de recuperación.** Casi todo son ejercicios: esforzarte por recordar fija la memoria mucho más que releer.\n\n' +
+        '**Aprender manipulando.** Mover una curva, armar una línea del tiempo o equilibrar una balanza te hace probar la idea, no solo leerla.\n\n' +
         '**Intercalado.** El Ágora mezcla temas; cuesta un poco más, pero se aprende mejor que estudiando un solo tema en bloque.\n\n' +
         '**Feedback inmediato.** Cada respuesta explica el porqué, y lo que fallas se repite unos minutos después.') })),
 
@@ -637,6 +681,11 @@ function viewProfile() {
 
 // ───────────────────────── Navegación ─────────────────────────
 
+// Pinta la barra de estado del teléfono del mismo color que la parte de arriba de la pantalla.
+function statusBar(color) {
+  document.querySelector('meta[name="theme-color"]').content = color || getComputedStyle(document.body).backgroundColor;
+}
+
 function applyTheme() {
   const t = S().settings.theme;
   if (t === 'auto') document.documentElement.removeAttribute('data-theme');
@@ -654,6 +703,7 @@ function route() {
   view.scrollTop = 0;
   window.scrollTo(0, 0);
   document.querySelectorAll('#tabbar a').forEach((a) => a.setAttribute('aria-current', a.dataset.tab === TAB_FOR[key] ? 'page' : 'false'));
+  statusBar(key === 'inicio' ? getComputedStyle(document.documentElement).getPropertyValue('--hero').trim() : '');
   ROUTES[key](...args.map(decodeURIComponent));
 }
 
