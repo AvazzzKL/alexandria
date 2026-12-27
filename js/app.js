@@ -431,12 +431,12 @@ function viewTopic(id) {
     h('div', { class: 'topic-foot' },
       old > 0 && h('button', {
         class: 'btn btn-ghost wide', onclick: () => {
-          if (!confirm(`Se volverán a escribir ${old === 1 ? '1 lección' : `${old} lecciones`} con los ejercicios nuevos cuando las abras. Las que ya terminaste no cambian. ¿Continuar?`)) return;
+          if (!confirm(`${old === 1 ? 'Se volverá a escribir 1 lección cuando la abras' : `Se volverán a escribir ${old} lecciones cuando las abras`}, con los ejercicios nuevos y en español y pesos de Colombia. Las que ya terminaste no cambian; si llevas una a medias, empieza de cero. ¿Continuar?`)) return;
           renewLessons(topic);
-          toast('Listo. Se escriben de nuevo al abrirlas.');
+          toast(old === 1 ? 'Listo. Se escribe de nuevo al abrirla.' : 'Listo. Se escriben de nuevo al abrirlas.');
           viewTopic(id);
         },
-      }, `Renovar ${old === 1 ? '1 lección' : `${old} lecciones`} con ejercicios nuevos`),
+      }, `Actualizar ${old === 1 ? '1 lección' : `${old} lecciones`}`),
       topic.source && h('details', { class: 'plan-source' }, h('summary', {}, 'Ver el plan original'), h('div', { class: 'plan-text' }, topic.source)),
       hasKey() && p.done >= titles.length - 1 && h('button', { class: 'btn btn-ghost wide', onclick: () => goLesson(topic.id, titles.length) }, 'Escribir una lección más'),
       topic.custom && h('button', {

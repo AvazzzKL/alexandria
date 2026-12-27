@@ -113,9 +113,25 @@ export function buzz(pattern) {
   try { navigator.vibrate?.(pattern); } catch { /* sin vibración */ }
 }
 
-export const fmt = (n) => Number(n).toLocaleString('es-MX');
+// Números como en Colombia: punto para los miles y coma para los decimales.
+export const fmt = (n, decimals) => Number(n).toLocaleString('es-CO', decimals == null ? {} : { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 
-// Número con unidad: "$1,200", "40,000 km", "331 a.C." (unidad «año»).
+// Lee un número escrito por una persona: «1.500», «1,500», «0,5», «0.5», «$20.000» o «10%». NaN si no es un número.
+// Un solo separador seguido de tres cifras son miles, salvo que empiece por cero («0,125»).
+export function parseNum(text) {
+  const s = String(text ?? '').replace(/[\s$%]/g, '').replace(/^[−–]/, '-');
+  if (!/^-?(\d[\d.,]*|[.,]\d+)$/.test(s)) return NaN;
+  const seps = s.match(/[.,]/g) || [];
+  if (!seps.length) return Number(s);
+  const last = seps[seps.length - 1];
+  const mixed = new Set(seps).size > 1;
+  const thousands = mixed ? false : seps.length > 1 || /^-?[1-9]\d{0,2}[.,]\d{3}$/.test(s);
+  if (thousands) return Number(s.replace(/[.,]/g, ''));
+  const at = s.lastIndexOf(last);
+  return Number(`${s.slice(0, at).replace(/[.,]/g, '')}.${s.slice(at + 1)}`);
+}
+
+// Número con unidad: "$1.200", "40.000 km", "331 a.C." (unidad «año»).
 export function fmtVal(v, unit = '') {
   if (unit === '$') return `${v < 0 ? '−' : ''}$${fmt(Math.abs(v))}`;
   if (unit === '%') return `${fmt(v)}%`;

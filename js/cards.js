@@ -1,6 +1,6 @@
 // Dibuja una tarjeta: arriba la pregunta, en medio el ejercicio, abajo la acción y la respuesta.
 // Los ejercicios de tocar y arrastrar viven en exercises.js; aquí están los sencillos.
-import { h, md, mdi, shuffle, normalize, pick, buzz, fmtVal } from './util.js';
+import { h, md, mdi, shuffle, normalize, parseNum, pick, buzz, fmtVal } from './util.js';
 import { getTopic, pigment } from './library.js';
 import { amphora, coin, flame } from './art.js';
 import { play } from './sound.js';
@@ -75,8 +75,7 @@ const SIMPLE = {
     const check = () => {
       const v = input.value.trim();
       if (!v || ctx.done()) return;
-      const num = (x) => Number(String(x).replace(/,/g, ''));
-      reveal([card.answer, ...(card.accept || [])].some((a) => normalize(a) === normalize(v) || (numeric && num(v) === num(a))));
+      reveal([card.answer, ...(card.accept || [])].some((a) => normalize(a) === normalize(v) || (numeric && parseNum(v) === parseNum(a))));
     };
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') check(); });
     input.addEventListener('input', () => { btn.disabled = !input.value.trim(); });

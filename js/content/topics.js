@@ -88,7 +88,7 @@ export const TOPICS = [
       'Riesgo y diversificación',
       'Impuestos básicos',
       'Sesgos al invertir',
-      'Retiro e independencia financiera',
+      'Pensión e independencia financiera',
     ],
   },
   {

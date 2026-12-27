@@ -1,8 +1,15 @@
 // Revisa y limpia cada tarjeta que escribe la IA. Si algo no cuadra, se descarta.
 import { solutionFor } from './exercises.js';
+import { parseNum } from './util.js';
 
 const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : typeof v === 'number' ? String(v) : null);
-const num = (v) => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v.replace(/,/g, '')) : NaN);
+// Los campos numéricos deben venir como número de JSON; si Gemini los manda como texto, van en formato colombiano.
+const num = (v) => {
+  if (typeof v === 'number') return v;
+  if (typeof v !== 'string' || !v.trim()) return NaN;
+  const n = parseNum(v);
+  return Number.isNaN(n) ? Number(v) : n;
+};
 const list = (v) => (Array.isArray(v) ? v.map(str).filter(Boolean) : []);
 const uniq = (a) => new Set(a).size === a.length;
 const between = (n, a, b) => Number.isInteger(n) && n >= a && n <= b;
@@ -42,6 +49,9 @@ const RULES = {
     let step = num(c.step), tolerance = num(c.tolerance);
     if (!(step > 0)) step = (max - min) / 100;
     if (!(tolerance >= 0)) tolerance = step;
+    // Descarta las que no se pueden acertar: ninguna posición del control cae en la respuesta.
+    const nearest = Math.min(max, min + Math.round((answer - min) / step) * step);
+    if (Math.abs(nearest - answer) > tolerance + (max - min) * 1e-9) return null;
     return { min, max, step, answer, tolerance, unit: str(c.unit) || '' };
   },
   match(c) {

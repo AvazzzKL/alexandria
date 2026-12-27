@@ -1,7 +1,7 @@
 // Ejercicios interactivos: los que se tocan, arrastran y prueban.
 // Cada función recibe (card, ctx) y dibuja en ctx.body. Para calificar llama a
 // ctx.finish(correcto, textoOpcional). ctx.action() agrega un botón abajo.
-import { h, svg, md, mdi, shuffle, buzz, drag, fmtVal, clamp, snap } from './util.js';
+import { h, svg, md, mdi, shuffle, buzz, drag, fmt, fmtVal, clamp, snap } from './util.js';
 import { compile } from './expr.js';
 import { play } from './sound.js';
 
@@ -580,7 +580,7 @@ export function sunDemo() {
       svg('path', { class: 'shadow', d: `M${P(base)}A${R} ${R} 0 0 0 ${top[0].toFixed(1)} ${y.toFixed(1)}` }),
       svg('path', { class: 'last-ray', d: `M${top[0].toFixed(1)} 0V${y.toFixed(1)}` }),
       svg('path', { class: 'stick', d: `M${cx} ${cy - R}V${cy - R - stick}M${P(base)}L${P(top)}` }));
-    out.replaceChildren(`${fmtVal(Math.round((deg * 111) / 10) * 10, 'km')} entre ciudades → sombra de `, h('b', {}, `${deg.toFixed(1)}°`));
+    out.replaceChildren(`${fmtVal(Math.round((deg * 111) / 10) * 10, 'km')} entre ciudades → sombra de `, h('b', {}, `${fmt(deg, 1)}°`));
   };
   const input = h('input', { type: 'range', class: 'slider', min: 0, max: 30, step: 0.2, value: 14, 'aria-label': 'Distancia entre las ciudades' });
   input.addEventListener('input', () => draw(Number(input.value)));

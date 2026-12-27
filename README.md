@@ -1,7 +1,7 @@
 # Alexandria
 
 App personal de microaprendizaje, inspirada en la Biblioteca de Alejandría.
-Es una **PWA**: una página web que se instala como app en Android, iPhone o computadora.
+Es una **PWA**: una página web que se instala como app en Android, iPhone o computador.
 
 ## Cómo está hecha
 
@@ -31,7 +31,7 @@ Sin frameworks ni compilación: HTML, CSS y JavaScript puro, para que sea fácil
 `match` Conecta · `swipe` Desliza · `shade` Pinta · `spot` Detecta · `gaps` Completa · `timeline` Ubica ·
 `sim` Experimenta · `trace` Paso a paso · `dialogue` Conversa · `balance` Equilibra
 
-## Probarla en la computadora
+## Probarla en el computador
 
 ```bash
 python3 -m http.server 5173

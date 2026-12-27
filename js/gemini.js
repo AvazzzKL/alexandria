@@ -7,13 +7,21 @@ import { getTopic, lessonId, lessonTitles, getLesson, invalidate, allTopics, uns
 const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const FALLBACK_MODEL = 'gemini-flash-latest';
 
-const SYSTEM = `Eres el autor de contenido de Alexandria, una app de microaprendizaje en español (México) inspirada en la Biblioteca de Alejandría.
+// Versión de las instrucciones. Al subirla, los temas ofrecen reescribir lo generado con las anteriores.
+// 2: ejercicios interactivos · 3: español, precios y números de Colombia
+const LESSON_V = 3;
+
+const SYSTEM = `Eres el autor de contenido de Alexandria, una app de microaprendizaje en español de Colombia inspirada en la Biblioteca de Alejandría.
 Escribes lecciones cortas e interactivas basadas en ciencia del aprendizaje:
 - Una sola idea por tarjeta. Concreto, claro y con ejemplos cotidianos.
 - Práctica de recuperación: la mayoría de las tarjetas son preguntas que obligan a pensar, no a reconocer.
 - Las explicaciones enseñan el PORQUÉ en 1 o 2 frases, sin repetir la pregunta.
 - Dificultad progresiva dentro de la lección.
 - Exactitud ante todo: no inventes datos, fechas ni citas. Si no estás seguro de un dato, no lo uses.
+- Español de Colombia, tuteando. Palabras de aquí: computador, celular, carro, chaqueta, medias, alquilar, aportes, cuenta de ahorros. Sin regionalismos de México ni de España, y sin jerga.
+- El dinero va en pesos colombianos con montos realistas de hoy en Colombia (miles o millones, sin centavos): $25.000, $1.500.000. En finanzas usa productos colombianos (CDT, TES, cuotas de la tarjeta, abono a capital) solo si estás seguro de cómo funcionan; no afirmes tasas, topes ni normas vigentes, preséntalos como supuestos del ejercicio.
+- En los textos, punto para los miles y coma para los decimales: 40.075 km, 3,5%. Los decimales de una lista se separan con punto y coma.
+- En cambio, dentro de código, en "formula" y en los campos numéricos del JSON (min, max, step, answer, at, x, y…) escribe el número sin separador de miles y con punto decimal: 1500000, 0.5.
 - Nada de LaTeX: usa símbolos Unicode (², √, π, ×, ÷, ≈, ≤).
 - Puedes usar **negritas**, \`código\` y bloques \`\`\` para código.
 - Distractores plausibles en opción múltiple (errores típicos reales), todos de longitud parecida.
@@ -32,7 +40,7 @@ Ejercicios para manipular (los más valiosos: úsalos siempre que el tema lo per
 {"type":"timeline","q":"Instrucción","min":-400,"max":500,"unit":"año","events":[{"label":"Suceso corto","at":-331}],"tolerance":60,"explain":"..."}   // 2 a 4 sucesos separados entre sí; años a.C. en negativo. También sirve para otras escalas (°C, km) cambiando unit
 {"type":"trace","q":"Instrucción","lines":["línea 1","línea 2"],"steps":[{"line":2,"q":"¿Cuánto vale x?","options":["8","5"],"answer":"8"}],"explain":"..."}   // seguir un código, un cálculo o un proceso paso a paso; 2 a 5 pasos; line empieza en 1; que ninguna línea revele la respuesta
 {"type":"dialogue","q":"Situación","who":"Personaje","turns":[{"say":"Lo que dice","options":["respuesta A","respuesta B"],"answer":0,"hint":"Lo que dice si te equivocas"}],"end":"Cierre","explain":"..."}   // 2 a 4 turnos; para debatir ideas, negociar, atender o entrevistar
-{"type":"sim","q":"Mueve el control hasta que la curva pase por el círculo…","formula":"1000*(1+r/100)^x","params":[{"id":"r","label":"Tasa","min":0,"max":15,"step":0.5,"start":2,"unit":"%"}],"x":{"label":"Años","min":0,"max":20,"unit":""},"unit":"$","goal":{"x":10,"y":2000,"tolerance":70},"explain":"..."}   // solo si hay una relación numérica real; formula usa x y 1 o 2 params; operadores + - * / ^ ( ) y sqrt, exp, ln, log, sin, cos; comprueba que exista una solución
+{"type":"sim","q":"Mueve el control hasta que la curva pase por el círculo…","formula":"1000000*(1+r/100)^x","params":[{"id":"r","label":"Tasa","min":0,"max":15,"step":0.5,"start":2,"unit":"%"}],"x":{"label":"Años","min":0,"max":20,"unit":""},"unit":"$","goal":{"x":10,"y":2000000,"tolerance":70000},"explain":"..."}   // solo si hay una relación numérica real; formula usa x y 1 o 2 params; operadores + - * / ^ ( ) y sqrt, exp, ln, log, sin, cos; comprueba que exista una solución
 {"type":"shade","q":"Pinta…","shape":"grid","parts":20,"cols":5,"answer":7,"explain":"..."}   // shape: grid (hasta 100), bar o pie (hasta 12). Para fracciones, porcentajes o probabilidad
 {"type":"balance","q":"¿Cuánto vale x?","left":{"x":2,"n":1},"right":{"x":0,"n":9},"explain":"..."}   // solo para ecuaciones: 2x + 1 = 9; x entera positiva, hasta 5 x y 20 unidades por lado
 {"type":"slider","q":"Estimación numérica","min":0,"max":100,"step":1,"answer":42,"tolerance":3,"unit":"km","explain":"..."}
@@ -123,10 +131,10 @@ function cleanCards(cards) {
   return out;
 }
 
-// Lecciones escritas por Gemini antes de que existieran los ejercicios nuevos y que aún no terminas.
+// Lecciones que Gemini escribió con instrucciones anteriores (LESSON_V) y que aún no terminas.
 export function oldLessons(topic) {
   return topic.syllabus.map((_, i) => lessonId(topic.id, i))
-    .filter((id) => S().generated[id] && !(S().generated[id].v >= 2) && getLesson(id) && !isLessonDone(getLesson(id)));
+    .filter((id) => S().generated[id] && !(S().generated[id].v >= LESSON_V) && getLesson(id) && !isLessonDone(getLesson(id)));
 }
 
 // Las borra para que se vuelvan a escribir al abrirlas. Lo ya terminado no se toca.
@@ -168,7 +176,7 @@ ${LESSON_RULES}
 Devuelve: {"title":"Título de la lección","cards":[...]}`;
     const data = await generateJSON(prompt);
     const cards = cleanCards(data.cards);
-    S().generated[id] = { title: title || String(data.title || 'Nueva lección').slice(0, 80), cards, at: Date.now(), v: 2 };
+    S().generated[id] = { title: title || String(data.title || 'Nueva lección').slice(0, 80), cards, at: Date.now(), v: LESSON_V };
     save();
     invalidate();
     return getLesson(id);
@@ -205,7 +213,7 @@ Devuelve: {"name":"...","description":"...","glyph":"Δ","syllabus":["..."],"les
     syllabus, custom: true,
   };
   S().custom.push(topic);
-  S().generated[lessonId(id, 0)] = { title: syllabus[0], cards, at: Date.now(), v: 2 };
+  S().generated[lessonId(id, 0)] = { title: syllabus[0], cards, at: Date.now(), v: LESSON_V };
   save();
   invalidate();
   return topic;
@@ -260,7 +268,7 @@ Devuelve: {"name":"...","description":"...","glyph":"Δ","syllabus":["..."],"les
     syllabus, custom: true, source: plan,
   };
   S().custom.push(topic);
-  S().generated[lessonId(id, 0)] = { title: syllabus[0], cards, at: Date.now(), v: 2 };
+  S().generated[lessonId(id, 0)] = { title: syllabus[0], cards, at: Date.now(), v: LESSON_V };
   save();
   invalidate();
   return topic;

@@ -2,7 +2,7 @@
   "name": "Alexandria",
   "short_name": "Alexandria",
   "description": "Aprende un poco cada día, con tarjetas interactivas y repetición espaciada.",
-  "lang": "es",
+  "lang": "es-CO",
   "start_url": "./#/inicio",
   "scope": "./",
   "display": "standalone",
